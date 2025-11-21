@@ -1,0 +1,287 @@
+<!--
+Fichier : site_articles_journal.html
+But: sauvegarder ce fichier localement puis l'ouvrir dans votre navigateur (double-clic).
+Fonctions : ajouter / modifier / supprimer / rechercher / trier / sauvegarder en localStorage / importer-exporter JSON
+-->
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mon journal - Articles</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#94a3b8;--accent:#7dd3fc}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071029 0%, #0b1220 100%);color:#e6eef8;margin:0;padding:20px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;gap:16px;align-items:center;margin-bottom:18px}
+    h1{margin:0;font-size:1.6rem}
+    .controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+    input[type=search], input[type=text], select{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .layout{display:grid;grid-template-columns:360px 1fr;gap:18px}
+    form{background:rgba(255,255,255,0.02);padding:14px;border-radius:12px}
+    label{display:block;font-size:0.85rem;color:var(--muted);margin-top:8px}
+    input, textarea{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    textarea{min-height:140px;resize:vertical}
+    button{margin-top:10px;padding:10px 12px;border-radius:10px;border:0;background:linear-gradient(90deg,var(--accent),#60a5fa);color:#022;cursor:pointer}
+    .articles{display:grid;gap:12px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:12px}
+    .card h3{margin:0 0 6px 0}
+    .meta{font-size:0.8rem;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+    .excerpts{color:#dbeafe;margin-top:8px}
+    .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .tag{font-size:0.75rem;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,0.03)}
+    .card-actions{margin-top:10px;display:flex;gap:8px}
+    .small{font-size:0.85rem;padding:6px 8px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);cursor:pointer}
+    .topbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+    .no-data{color:var(--muted);padding:20px;text-align:center}
+    footer{margin-top:18px;color:var(--muted);font-size:0.85rem}
+    @media (max-width:900px){.layout{grid-template-columns:1fr} header{flex-wrap:wrap}.controls{margin-left:0;width:100%;justify-content:space-between}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Mon journal — Mes articles</h1>
+      <div class="controls">
+        <input id="search" type="search" placeholder="Rechercher titre, contenu, tag...">
+        <select id="sort">
+          <option value="date-desc">Date (du + récent)</option>
+          <option value="date-asc">Date (du + ancien)</option>
+          <option value="title-asc">Titre A→Z</option>
+          <option value="title-desc">Titre Z→A</option>
+        </select>
+        <button id="exportBtn" class="small">Exporter JSON</button>
+        <input id="importInput" type="file" accept="application/json" style="display:none">
+        <button id="importBtn" class="small">Importer JSON</button>
+        <button id="clearBtn" class="small">Tout supprimer</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside>
+        <form id="articleForm">
+          <input type="hidden" id="articleId">
+          <label>Titre</label>
+          <input id="title" type="text" required>
+
+          <label>Auteur</label>
+          <input id="author" type="text">
+
+          <label>Date (format ISO)</label>
+          <input id="date" type="text" placeholder="YYYY-MM-DD" >
+
+          <label>Image (fichier) — optionnel</label>
+          <input id="imageFile" type="file" accept="image/*">
+
+          <label>Tags (séparés par des virgules)</label>
+          <input id="tags" type="text" placeholder="politique, monde">
+
+          <label>Contenu (HTML simple ou texte)</label>
+          <textarea id="content" required></textarea>
+
+          <div style="display:flex;gap:8px">
+            <button type="submit">Enregistrer</button>
+            <button type="button" id="resetBtn" class="small">Réinitialiser</button>
+          </div>
+        </form>
+
+        <div style="margin-top:12px;color:var(--muted);font-size:0.9rem">
+          Astuce : vous pouvez copier-coller du HTML simple dans le contenu. Les articles sont sauvegardés dans votre navigateur via localStorage.
+        </div>
+      </aside>
+
+      <main>
+        <div class="topbar">
+          <div id="stats"></div>
+        </div>
+
+        <div id="articlesList" class="articles"></div>
+        <div id="empty" class="no-data" style="display:none">Aucun article. Créez votre premier article à gauche ✍️</div>
+      </main>
+    </div>
+
+    <footer>
+      Fichier statique — aucun back-end. Pour publier en ligne, uploadez ce fichier sur votre hébergement (Netlify, GitHub Pages, Vercel...) ou connectez un back-end plus tard.
+    </footer>
+  </div>
+
+  <script>
+    // Clé localStorage
+    const KEY = 'journalArticles_v1';
+
+    // Éléments
+    let currentImageBase64 = null;
+    imageFileEl.addEventListener('change', handleImageFile);
+    function handleImageFile(e){
+      const file = e.target.files[0];
+      if(!file) return currentImageBase64 = null;
+      const reader = new FileReader();
+      reader.onload = ev => currentImageBase64 = ev.target.result;
+      reader.readAsDataURL(file);
+    }
+    const form = document.getElementById('articleForm');
+    const titleEl = document.getElementById('title');
+    const authorEl = document.getElementById('author');
+    const dateEl = document.getElementById('date');
+    const imageFileEl = document.getElementById('imageFile');
+    const tagsEl = document.getElementById('tags');
+    const contentEl = document.getElementById('content');
+    const idEl = document.getElementById('articleId');
+    const articlesList = document.getElementById('articlesList');
+    const emptyEl = document.getElementById('empty');
+    const statsEl = document.getElementById('stats');
+    const searchEl = document.getElementById('search');
+    const sortEl = document.getElementById('sort');
+    const exportBtn = document.getElementById('exportBtn');
+    const importBtn = document.getElementById('importBtn');
+    const importInput = document.getElementById('importInput');
+    const clearBtn = document.getElementById('clearBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    // Chargement
+    let articles = loadArticles();
+    render();
+
+    // Événements
+    form.addEventListener('submit', e => { e.preventDefault(); saveArticle(); });
+    resetBtn.addEventListener('click', resetForm);
+    searchEl.addEventListener('input', () => render());
+    sortEl.addEventListener('change', () => render());
+    exportBtn.addEventListener('click', exportJSON);
+    importBtn.addEventListener('click', () => importInput.click());
+    importInput.addEventListener('change', handleImport);
+    clearBtn.addEventListener('click', () => { if(confirm('Supprimer tous les articles ?')){ articles=[]; persist(); render(); } });
+
+    // Fonctions
+    function loadArticles(){
+      try{
+        const raw = localStorage.getItem(KEY);
+        return raw ? JSON.parse(raw) : [];
+      }catch(e){ console.error(e); return [] }
+    }
+    function persist(){ localStorage.setItem(KEY, JSON.stringify(articles)); }
+
+    function saveArticle(){
+      const id = idEl.value || cryptoRandomId();
+      const obj = {
+        id,
+        title: titleEl.value.trim(),
+        author: authorEl.value.trim(),
+        date: dateEl.value.trim() || new Date().toISOString().slice(0,10),
+        image: currentImageBase64(),
+        tags: tagsEl.value.split(',').map(t=>t.trim()).filter(Boolean),
+        content: contentEl.value.trim()
+      };
+
+      const existingIndex = articles.findIndex(a=>a.id===id);
+      if(existingIndex >= 0){ articles[existingIndex] = obj; }
+      else{ articles.unshift(obj); }
+      persist();
+      resetForm();
+      render();
+    }
+
+    function editArticle(id){
+      const a = articles.find(x=>x.id===id); if(!a) return;
+      idEl.value = a.id; titleEl.value=a.title; authorEl.value=a.author; dateEl.value=a.date; imageEl.value=a.image; tagsEl.value=a.tags.join(', '); contentEl.value=a.content;
+      window.scrollTo({top:0,behavior:'smooth'});
+    }
+
+    function deleteArticle(id){ if(!confirm('Supprimer cet article ?')) return; articles = articles.filter(a=>a.id!==id); persist(); render(); }
+
+    function resetForm(){ idEl.value=''; form.reset(); }
+
+    function render(){
+      const q = searchEl.value.trim().toLowerCase();
+      let list = articles.slice();
+
+      if(q){ list = list.filter(a => (
+        (a.title||'').toLowerCase().includes(q) ||
+        (a.content||'').toLowerCase().includes(q) ||
+        (a.author||'').toLowerCase().includes(q) ||
+        (a.tags||[]).join(' ').toLowerCase().includes(q)
+      )); }
+
+      // tri
+      const sort = sortEl.value;
+      list.sort((a,b)=>{
+        if(sort==='date-desc') return (b.date||'').localeCompare(a.date||'');
+        if(sort==='date-asc') return (a.date||'').localeCompare(b.date||'');
+        if(sort==='title-asc') return (a.title||'').localeCompare(b.title||'');
+        if(sort==='title-desc') return (b.title||'').localeCompare(a.title||'');
+        return 0;
+      });
+
+      // affichage
+      articlesList.innerHTML='';
+      if(list.length===0){ emptyEl.style.display='block'; statsEl.textContent = `0 articles`; return; } else emptyEl.style.display='none';
+
+      statsEl.textContent = `${list.length} article(s)`;
+
+      list.forEach(a=>{
+        const card = document.createElement('article'); card.className='card';
+        const h = document.createElement('h3'); h.innerHTML = escapeHtml(a.title || '(Sans titre)');
+        card.appendChild(h);
+
+        const meta = document.createElement('div'); meta.className='meta';
+        meta.innerHTML = `${escapeHtml(a.author||'Anonyme')} • ${escapeHtml(a.date||'—')}`;
+        card.appendChild(meta);
+
+        if(a.image){ const img = document.createElement('img'); img.src = a.image; img.alt='image article'; img.style.maxWidth='100%'; img.style.borderRadius='8px'; img.style.marginTop='8px'; card.appendChild(img); }
+
+        const ex = document.createElement('div'); ex.className='excerpts'; ex.innerHTML = truncateHtml(a.content, 340);
+        card.appendChild(ex);
+
+        if(a.tags && a.tags.length){ const tagsWrap = document.createElement('div'); tagsWrap.className='tags'; a.tags.forEach(t=>{ const sp = document.createElement('span'); sp.className='tag'; sp.textContent = t; tagsWrap.appendChild(sp); }); card.appendChild(tagsWrap); }
+
+        const actions = document.createElement('div'); actions.className='card-actions';
+        const editBtn = document.createElement('button'); editBtn.textContent='Modifier'; editBtn.className='small'; editBtn.onclick = ()=>editArticle(a.id);
+        const delBtn = document.createElement('button'); delBtn.textContent='Supprimer'; delBtn.className='small'; delBtn.onclick = ()=>deleteArticle(a.id);
+        const viewBtn = document.createElement('button'); viewBtn.textContent='Voir'; viewBtn.className='small'; viewBtn.onclick = ()=>viewFull(a);
+        actions.appendChild(viewBtn); actions.appendChild(editBtn); actions.appendChild(delBtn);
+        card.appendChild(actions);
+
+        articlesList.appendChild(card);
+      });
+    }
+
+    function viewFull(a){
+      const w = window.open('','_blank');
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(a.title)}</title><style>body{font-family:Arial,Helvetica,sans-serif;padding:22px;line-height:1.6;color:#111;background:#fff}img{max-width:100%}</style></head><body><h1>${escapeHtml(a.title)}</h1><p><em>${escapeHtml(a.author)} — ${escapeHtml(a.date)}</em></p>${a.image?'<p><img src="'+escapeAttr(a.image)+'"></p>':''}<div>${a.content}</div></body></html>`;
+      w.document.open(); w.document.write(html); w.document.close();
+    }
+
+    function truncateHtml(str, max){ if(!str) return ''; if(str.length<=max) return str; return escapeHtml(str.slice(0,max)) + '…'; }
+    function escapeHtml(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/\'/g,'&#39;'); }
+    function escapeAttr(s){ return (s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+
+    function cryptoRandomId(){ return 'id_' + Math.random().toString(36).slice(2,10); }
+
+    function exportJSON(){
+      const blob = new Blob([JSON.stringify(articles,null,2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'articles_export.json'; a.click(); URL.revokeObjectURL(url);
+    }
+
+    function handleImport(e){
+      const file = e.target.files && e.target.files[0]; if(!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try{
+          const data = JSON.parse(ev.target.result);
+          if(!Array.isArray(data)) throw new Error('Format invalide');
+          // Merge but éviter doublons par id
+          const map = new Map(articles.map(a=>[a.id,a]));
+          data.forEach(d=>{ if(d.id) map.set(d.id,d); else map.set(cryptoRandomId(),d); });
+          articles = Array.from(map.values());
+          persist(); render(); alert('Import terminé');
+        }catch(err){ alert('Erreur d\'import : ' + err.message); }
+      };
+      reader.readAsText(file);
+      importInput.value = '';
+    }
+
+  </script>
+</body>
+</html>
